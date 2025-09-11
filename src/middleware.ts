@@ -1,0 +1,45 @@
+import arcjet, { detectBot, shield, slidingWindow } from "@arcjet/next";
+import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
+import { env } from "./data/env/server";
+
+const isPublicRoute = createRouteMatcher(["/sign-in(.*)", "/"]);
+const isDevelopment = process.env.NODE_ENV === "development";
+
+const aj = arcjet({
+  key: env.ARCJET_KEY,
+  rules: [
+    shield({
+      mode: isDevelopment ? "DRY_RUN" : "LIVE",
+    }),
+    detectBot({
+      mode: isDevelopment ? "DRY_RUN" : "LIVE",
+      allow: ["CATEGORY:SEARCH_ENGINE", "CATEGORY:MONITOR", "CATEGORY:PREVIEW"],
+    }),
+    slidingWindow({
+      mode: isDevelopment ? "DRY_RUN" : "LIVE",
+      interval: "1m",
+      max: 5,
+    }),
+  ],
+});
+
+export default clerkMiddleware(async (auth, req) => {
+  const decision = await aj.protect(req);
+
+  if (decision.isDenied()) {
+    return new Response(null, { status: 429 });
+  }
+
+  if (!isPublicRoute(req)) {
+    await auth.protect();
+  }
+});
+
+export const config = {
+  matcher: [
+    // Skip Next.js internals and all static files, unless found in search params
+    "/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)",
+    // Always run for API routes
+    "/(api|trpc)(.*)",
+  ],
+};
